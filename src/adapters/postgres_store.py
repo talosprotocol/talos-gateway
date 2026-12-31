@@ -137,8 +137,9 @@ class PostgresAuditStore:
                 return EventPage(events=events, next_cursor=next_cursor)
                 
         except Exception as e:
+            from src.adapters.errors import AuditReadUnavailable
             logger.error(f"Failed to list events: {e}")
-            return EventPage(events=[], next_cursor=None)
+            raise AuditReadUnavailable("Audit read unavailable") from e
             
     def stats(self, start_ts: float, end_ts: float) -> dict:
         """

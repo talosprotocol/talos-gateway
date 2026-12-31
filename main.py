@@ -17,12 +17,13 @@ from typing import Any, Dict, List, Optional, Set, cast
 import requests
 from bootstrap import get_app_container
 from dotenv import load_dotenv
-from fastapi import FastAPI, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel
+from src.adapters.errors import AuditReadUnavailable
 from src.config import settings
 from src.handlers import stream
 from src.routers import admin, mcp, rbac, config
@@ -448,7 +449,10 @@ def list_events(
     if outcome:
         filters["outcome"] = outcome
 
-    page = audit_store.list(before=cursor, limit=limit, filters=filters)
+    try:
+        page = audit_store.list(before=cursor, limit=limit, filters=filters)
+    except AuditReadUnavailable as exc:
+        raise HTTPException(status_code=503, detail={"code": "TALOS_AUDIT_UNAVAILABLE"}) from exc
 
     return {
         "items": [
