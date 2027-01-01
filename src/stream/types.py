@@ -1,6 +1,8 @@
 from enum import Enum
-from typing import Optional, Literal, Union, Dict, Any
+from typing import Any, Literal
+
 from pydantic import BaseModel
+
 
 class WSMsgType(str, Enum):
     INIT = "init"
@@ -32,7 +34,7 @@ class InitMessage(BaseModel):
     capability: str
     nonce: str
     ts: str  # ISO8601 string
-    filters: Optional[Dict[str, Any]] = None
+    filters: dict[str, Any] | None = None
 
 class InitAckMessage(BaseModel):
     type: Literal[WSMsgType.INIT_ACK] = WSMsgType.INIT_ACK
@@ -46,7 +48,7 @@ class HeartbeatMessage(BaseModel):
 
 class EventMessage(BaseModel):
     type: Literal[WSMsgType.EVENT] = WSMsgType.EVENT
-    event: Dict[str, Any]  # Full AuditEvent
+    event: dict[str, Any]  # Full AuditEvent
     cursor: str
     server_time: str
 
@@ -54,11 +56,11 @@ class ErrorMessage(BaseModel):
     type: Literal[WSMsgType.ERROR] = WSMsgType.ERROR
     code: ErrorCode
     message: str
-    details: Optional[Dict[str, Any]] = None
+    details: dict[str, Any] | None = None
 
 class ReconnectAdviceMessage(BaseModel):
     type: Literal[WSMsgType.RECONNECT] = WSMsgType.RECONNECT
     retry_after_ms: int
 
 # Union type for receiving/parsing
-WSMessage = Union[InitMessage, InitAckMessage, HeartbeatMessage, EventMessage, ErrorMessage, ReconnectAdviceMessage]
+WSMessage = InitMessage | InitAckMessage | HeartbeatMessage | EventMessage | ErrorMessage | ReconnectAdviceMessage

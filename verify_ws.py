@@ -1,9 +1,11 @@
 import asyncio
 import json
-import uuid
+import logging
 import sys
-import websockets
+import uuid
 from datetime import datetime
+
+import websockets
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -57,8 +59,8 @@ async def test_handshake():
             except asyncio.TimeoutError:
                 print("No events received (Expected if no traffic)")
                 
-    except Exception as e:
-        print(f"WS Failed: {e}")
+    except Exception:
+        logging.getLogger(__name__).exception("WS verification failed")
         sys.exit(1)
 
 if __name__ == "__main__":

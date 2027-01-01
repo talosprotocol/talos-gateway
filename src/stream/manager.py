@@ -1,9 +1,10 @@
 import asyncio
 import logging
 import time
-from typing import Dict
+
 from fastapi import WebSocket, WebSocketDisconnect
-from .types import ErrorMessage, ErrorCode, CloseCode, WSMsgType
+
+from .types import CloseCode, ErrorCode, ErrorMessage, WSMsgType
 
 logger = logging.getLogger(__name__)
 
@@ -14,11 +15,11 @@ class ConnectionManager:
     """
     def __init__(self):
         # session_id -> {ws, queue, filters}
-        self.active_connections: Dict[str, Dict] = {}
+        self.active_connections: dict[str, dict] = {}
         self.queue_limit = 1000  # Max pending messages before SLOW_CONSUMER
         self.background_tasks = set() # To hold references to consumer tasks
 
-    def connect(self, websocket: WebSocket, session_id: str, filters: dict = None):
+    def connect(self, websocket: WebSocket, session_id: str, filters: dict | None = None):
         # WebSocket is already accepted by session handshake
         self.active_connections[session_id] = {
             "type": "ws",
@@ -35,7 +36,7 @@ class ConnectionManager:
         self.background_tasks.add(task)
         task.add_done_callback(self.background_tasks.discard)
 
-    def connect_sse(self, session_id: str, filters: dict = None) -> asyncio.Queue:
+    def connect_sse(self, session_id: str, filters: dict | None = None) -> asyncio.Queue:
         queue = asyncio.Queue(maxsize=self.queue_limit)
         self.active_connections[session_id] = {
             "type": "sse",
@@ -123,8 +124,8 @@ class ConnectionManager:
         except WebSocketDisconnect:
             logger.info(f"Consumer loop: Client disconnected {session_id}")
             self.disconnect(session_id)
-        except Exception as e:
-            logger.error(f"Consumer loop error {session_id}: {e}")
+        except Exception:
+            logger.exception("Consumer loop error session")
             self.disconnect(session_id)
 
     async def _disconnect_slow_consumer(self, session_id: str):
@@ -143,8 +144,8 @@ class ConnectionManager:
         try:
             await ws.send_json(err.model_dump())
             await ws.close(code=CloseCode.SLOW_CONSUMER)
-        except Exception:
-            pass # Socket might be dead already
+        except (OSError, RuntimeError):
+            logger.debug("Slow consumer disconnected before close")
         
         self.disconnect(session_id)
 

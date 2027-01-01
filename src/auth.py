@@ -1,6 +1,7 @@
 import os
+
 import jwt
-from fastapi import Depends, HTTPException, Header
+from fastapi import Depends, Header, HTTPException
 
 # Configuration
 # AUTH_ADMIN_SECRET is used by the dashboard to sign internal admin requests

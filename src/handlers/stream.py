@@ -1,7 +1,9 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from src.stream.session import handle_handshake
-from src.stream.manager import manager
 import logging
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from src.stream.manager import manager
+from src.stream.session import handle_handshake
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -27,16 +29,18 @@ async def websocket_endpoint(websocket: WebSocket):
             
     except WebSocketDisconnect:
         manager.disconnect(session_id)
-    except Exception as e:
-        logger.error(f"WS error {session_id}: {e}")
+    except Exception:
+        logger.exception("WS error session")
         manager.disconnect(session_id)
 
 
-from fastapi.responses import StreamingResponse
-from fastapi import Request
+import asyncio
 import json
 import uuid
-import asyncio
+
+from fastapi import Request
+from fastapi.responses import StreamingResponse
+
 
 @router.get("/events")
 async def sse_audit_stream(request: Request):

@@ -1,8 +1,10 @@
 import logging
 import os
+from typing import Any, Protocol
+
 import psycopg2
-from psycopg2.extras import RealDictCursor, Json
-from typing import List, Optional, Protocol, Any
+from psycopg2.extras import Json, RealDictCursor
+
 
 # We define the Protocols here to ensure runtime compatibility 
 # even if talos_sdk imports fail in this content generation context.
@@ -12,12 +14,12 @@ class AuditEvent(Protocol):
     cursor: str
 
 class EventPage:
-    def __init__(self, events: List[Any], next_cursor: Optional[str]):
+    def __init__(self, events: list[Any], next_cursor: str | None):
         self.events = events
         self.next_cursor = next_cursor
 
 class PostgresAuditStore:
-    def __init__(self, dsn: Optional[str] = None):
+    def __init__(self, dsn: str | None = None):
         # Default to localhost for dev convenience as per docker-compose
         # WARNING: Use env vars in production!
         self.dsn = dsn or os.getenv("TALOS_DATABASE_URL")
@@ -40,8 +42,8 @@ class PostgresAuditStore:
         try:
             self.conn = psycopg2.connect(self.dsn)
             self.conn.autocommit = True
-        except Exception as e:
-            logger.error(f"Failed to connect to Postgres: {e}")
+        except Exception:
+            logger.exception("Failed to connect to Postgres")
             # We don't raise here to allow app startup even if DB is transiently down, 
             # but methods will fail. Robustness usually implies retry.
             self.conn = None
@@ -92,11 +94,11 @@ class PostgresAuditStore:
                         event.integrity_hash
                     )
                 )
-        except Exception as e:
-            logger.error(f"Failed to insert event: {e}")
+        except Exception:
+            logger.exception("Failed to insert event")
             raise
 
-    def list(self, before: Optional[str] = None, limit: int = 100, filters: Optional[dict[str, Any]] = None) -> EventPage:
+    def list(self, before: str | None = None, limit: int = 100, filters: dict[str, Any] | None = None) -> EventPage:
         """
         List events with optional filtering.
         """
@@ -138,7 +140,7 @@ class PostgresAuditStore:
                 
         except Exception as e:
             from src.adapters.errors import AuditReadUnavailable
-            logger.error(f"Failed to list events: {e}")
+            logger.exception("Failed to list events")
             raise AuditReadUnavailable("Audit read unavailable") from e
             
     def stats(self, start_ts: float, end_ts: float) -> dict:
@@ -201,8 +203,8 @@ class PostgresAuditStore:
                     "denial_reason_counts": reasons,
                     "request_volume_series": series
                 }
-        except Exception as e:
-            logger.error(f"Failed to compute stats: {e}")
+        except Exception:
+            logger.exception("Failed to compute stats")
             return {
                 "requests_24h": 0,
                 "auth_success_rate": 0,

@@ -7,9 +7,10 @@ Verifies that:
 3. Crypto operations work with Ed25519 adapter
 """
 
-import pytest
-import sys
 import os
+import sys
+
+import pytest
 
 # Add parent to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -42,8 +43,9 @@ class TestBootstrap:
 
     def test_audit_store_registered(self):
         """IAuditStorePort is registered."""
-        from bootstrap import get_app_container
         from talos_sdk.ports.audit_store import IAuditStorePort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         audit_store = container.resolve(IAuditStorePort)
@@ -51,8 +53,9 @@ class TestBootstrap:
 
     def test_hash_port_registered(self):
         """IHashPort is registered."""
-        from bootstrap import get_app_container
         from talos_sdk.ports.hash import IHashPort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         hash_port = container.resolve(IHashPort)
@@ -60,8 +63,9 @@ class TestBootstrap:
 
     def test_crypto_port_registered(self):
         """ICryptoPort is registered."""
-        from bootstrap import get_app_container
         from talos_sdk.ports.crypto import ICryptoPort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         crypto_port = container.resolve(ICryptoPort)
@@ -73,8 +77,9 @@ class TestCryptoPort:
 
     def test_sign_and_verify(self):
         """Crypto port can sign and verify data."""
-        from bootstrap import get_app_container
         from talos_sdk.ports.crypto import ICryptoPort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         crypto = container.resolve(ICryptoPort)
@@ -90,9 +95,10 @@ class TestCryptoPort:
 
     def test_verify_valid_signature(self):
         """Verify returns True for valid signature."""
-        from bootstrap import get_app_container
-        from talos_sdk.ports.crypto import ICryptoPort
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from talos_sdk.ports.crypto import ICryptoPort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         crypto = container.resolve(ICryptoPort)
@@ -111,9 +117,10 @@ class TestCryptoPort:
 
     def test_verify_invalid_signature(self):
         """Verify returns False for invalid signature."""
-        from bootstrap import get_app_container
-        from talos_sdk.ports.crypto import ICryptoPort
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from talos_sdk.ports.crypto import ICryptoPort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         crypto = container.resolve(ICryptoPort)
@@ -133,8 +140,9 @@ class TestHashPort:
 
     def test_canonical_hash(self):
         """Hash port produces consistent hashes."""
-        from bootstrap import get_app_container
         from talos_sdk.ports.hash import IHashPort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         hash_port = container.resolve(IHashPort)
@@ -152,8 +160,9 @@ class TestAuditStore:
 
     def test_append_and_list(self):
         """Can append and list events."""
-        from bootstrap import get_app_container
         from talos_sdk.ports.audit_store import IAuditStorePort
+
+        from bootstrap import get_app_container
 
         container = get_app_container()
         store = container.resolve(IAuditStorePort)

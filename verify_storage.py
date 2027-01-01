@@ -1,5 +1,6 @@
-import sys
+import logging
 import os
+import sys
 import time
 import uuid
 
@@ -7,6 +8,7 @@ import uuid
 sys.path.append(os.getcwd())
 
 from src.adapters.postgres_store import PostgresAuditStore
+
 
 def wait_for_db(store, retries=30):
     for _ in range(retries):
@@ -16,8 +18,8 @@ def wait_for_db(store, retries=30):
                 cur.execute("SELECT 1")
             print("Database connected.")
             return
-        except Exception as e:
-            print(f"Waiting for DB... ({e})")
+        except Exception:
+            logging.getLogger(__name__).warning("Waiting for DB", exc_info=True)
             time.sleep(2)
     raise ConnectionError("Could not connect to DB")
 

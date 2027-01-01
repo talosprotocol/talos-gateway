@@ -8,12 +8,12 @@ from talos_sdk.container import Container, get_container
 
 # Ensure env is loaded early
 load_dotenv()
+from talos_sdk.adapters.crypto import Ed25519CryptoAdapter
+from talos_sdk.adapters.hash import NativeHashAdapter
+from talos_sdk.adapters.memory_store import InMemoryAuditStore
 from talos_sdk.ports.audit_store import IAuditStorePort
 from talos_sdk.ports.crypto import ICryptoPort
 from talos_sdk.ports.hash import IHashPort
-from talos_sdk.adapters.memory_store import InMemoryAuditStore
-from talos_sdk.adapters.crypto import Ed25519CryptoAdapter
-from talos_sdk.adapters.hash import NativeHashAdapter
 
 
 def bootstrap() -> Container:
@@ -25,8 +25,8 @@ def bootstrap() -> Container:
     storage_type = os.getenv("TALOS_STORAGE_TYPE", "memory")
     
     if storage_type == "postgres":
-        from src.adapters.postgres_store import PostgresAuditStore
         from src.adapters.postgres_admin_store import PostgresAdminStore
+        from src.adapters.postgres_store import PostgresAuditStore
         container.register(IAuditStorePort, PostgresAuditStore())
         container.register(PostgresAdminStore, PostgresAdminStore())
     else:

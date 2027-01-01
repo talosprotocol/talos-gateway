@@ -1,9 +1,10 @@
 import logging
 import time
-from typing import Optional
-from fastapi import WebSocket
-from src.stream.types import InitMessage, ErrorMessage, ErrorCode, CloseCode, InitAckMessage
 from datetime import datetime
+
+from fastapi import WebSocket
+
+from src.stream.types import CloseCode, ErrorCode, ErrorMessage, InitAckMessage, InitMessage
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ def validate_nonce(nonce: str, ts_str: str) -> bool:
         
     return True
 
-async def handle_handshake(websocket: WebSocket) -> tuple[Optional[str], Optional[dict]]:
+async def handle_handshake(websocket: WebSocket) -> tuple[str | None, dict | None]:
     """
     Performs the strict Init handshake.
     Returns (session_id, filters) if successful, (None, None) if failed.
@@ -60,7 +61,7 @@ async def handle_handshake(websocket: WebSocket) -> tuple[Optional[str], Optiona
         # Parse against Schema
         try:
             init = InitMessage(**raw)
-        except Exception as e:
+        except (ValueError, TypeError) as e:
             # Schema Violation
             err = ErrorMessage(
                 code=ErrorCode.INVALID_MESSAGE,
@@ -97,10 +98,10 @@ async def handle_handshake(websocket: WebSocket) -> tuple[Optional[str], Optiona
         
         return session_id, init.filters
 
-    except Exception as e:
-        logger.error(f"Handshake error: {e}")
+    except Exception:
+        logger.exception("Handshake error")
         try:
             await websocket.close(code=CloseCode.INTERNAL_ERROR)
-        except Exception:
-            pass
+        except (OSError, RuntimeError):
+            logger.debug("Socket already closed")
         return None, None

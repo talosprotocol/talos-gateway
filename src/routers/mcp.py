@@ -1,17 +1,22 @@
+import logging
 import os
-import requests
 import uuid
-from typing import Optional, Dict, Any, cast
-from fastapi import APIRouter, HTTPException, Depends, Header
+from typing import Any, cast
+
+import requests
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1/mcp", tags=["mcp"])
 
 import hashlib
 import json
 import time
-from bootstrap import get_app_container
+
 from talos_sdk.ports.audit_store import IAuditStorePort
+
+from bootstrap import get_app_container
 from src.auth import verify_token_header
 
 # Configuration
@@ -28,12 +33,12 @@ TGA_URL = os.getenv("TGA_URL", "http://talos-governance-agent:8083")
 
 # --- Models ---
 class ToolCallRequest(BaseModel):
-    input: Dict[str, Any]
+    input: dict[str, Any]
 
 class ToolCallResponse(BaseModel):
     request_id: str
-    output: Dict[str, Any]
-    error: Optional[Dict[str, Any]] = None
+    output: dict[str, Any]
+    error: dict[str, Any] | None = None
 
 # --- Helpers ---
 def get_upstream_url(server_id: str) -> str:
@@ -42,13 +47,13 @@ def get_upstream_url(server_id: str) -> str:
         raise HTTPException(status_code=404, detail=f"Server '{server_id}' not found in gateway registry")
     return url
 
-def _compute_hash(data: Dict[str, Any]) -> str:
+def _compute_hash(data: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 # --- Routes ---
 
 @router.get("/servers")
-def list_servers(token: str = Depends(verify_token_header)) -> Dict[str, Any]:
+def list_servers(token: str = Depends(verify_token_header)) -> dict[str, Any]:
     """List available MCP servers (gated by capability)."""
     # MVP: Return static registry
     servers = []
@@ -63,7 +68,7 @@ def list_servers(token: str = Depends(verify_token_header)) -> Dict[str, Any]:
 
 @router.get("/servers/{server_id}/tools")
 @router.get("/servers/{server_id}/tools")
-def list_tools(server_id: str, token: str = Depends(verify_token_header)) -> Dict[str, Any]:
+def list_tools(server_id: str, token: str = Depends(verify_token_header)) -> dict[str, Any]:
     """List tools for a specific server (proxied)."""
     base_url = get_upstream_url(server_id)
     
@@ -95,10 +100,10 @@ def list_tools(server_id: str, token: str = Depends(verify_token_header)) -> Dic
         return {"tools": data.get("result", {}).get("tools", [])}
         
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed to fetch tools: {str(e)}")
+        raise HTTPException(status_code=502, detail=f"Failed to fetch tools: {e!s}") from e
 
 @router.get("/servers/{server_id}/tools/{tool_name}/schema")
-def get_tool_schema(server_id: str, tool_name: str, token: str = Depends(verify_token_header)) -> Dict[str, Any]:
+def get_tool_schema(server_id: str, tool_name: str, token: str = Depends(verify_token_header)) -> dict[str, Any]:
     """Get schema for a specific tool."""
     # Optimization: Call list_tools and filter
     # Or strict upstream call if supported.
@@ -126,9 +131,9 @@ def call_tool(
     tool_name: str, 
     req: ToolCallRequest, 
     token: str = Depends(verify_token_header),
-    capability: Optional[str] = Header(None, alias="X-Talos-Capability"),
-    session_id: Optional[str] = Header(None, alias="X-Talos-Session")
-) -> Dict[str, Any]:
+    capability: str | None = Header(None, alias="X-Talos-Capability"),
+    session_id: str | None = Header(None, alias="X-Talos-Session")
+) -> dict[str, Any]:
     """Invoke a tool with Governance Agent authorization gate."""
     base_url = get_upstream_url(server_id)
     principal_id = "admin-user" # Future: Extract from require_auth token
@@ -163,8 +168,9 @@ def call_tool(
                 raise HTTPException(status_code=403, detail="Governance Agent returned invalid authorization context")
                 
         except Exception as e:
-            if isinstance(e, HTTPException): raise e
-            raise HTTPException(status_code=502, detail=f"Governance Check Failed: {str(e)}")
+            if isinstance(e, HTTPException):
+                raise
+            raise HTTPException(status_code=502, detail=f"Governance Check Failed: {e!s}")
     
     
     # Live Audit Log
@@ -201,10 +207,9 @@ def call_tool(
             integrity_hash=""
         )
         store.append(event)
-    except Exception as e:
+    except Exception:
         # Non-blocking audit failure
-        import logging
-        logging.getLogger("talos-mcp").error(f"Failed to audit tool call: {e}")
+        logger.exception("Failed to audit tool call")
     
     payload = {
         "jsonrpc": "2.0",
@@ -234,8 +239,8 @@ def call_tool(
             if outcome == "ERROR":
                 event.metadata["error"] = data["error"]
             store.append(event) # Re-append updates existing UUID in store
-        except Exception as e:
-            logger.warning(f"Audit append failed: {e}")
+        except Exception:
+            logger.warning("Audit append failed", exc_info=True)
 
         if "error" in data:
             return {
@@ -262,8 +267,8 @@ def call_tool(
                     "id": str(uuid.uuid4())
                 }
                 requests.post(TGA_URL, json=log_payload, timeout=2)
-            except Exception as e:
-                logger.warning(f"Governance effect recording failed: {e}")
+            except Exception:
+                logger.warning("Governance effect recording failed", exc_info=True)
             
         return {
             "request_id": payload["id"],
@@ -271,13 +276,13 @@ def call_tool(
             "governance_trace": tga_context.get("trace_id") if tga_context else None
         }
         
-    except Exception as e:
+    except Exception as invocation_error:
         duration_ms = (time.time() - start_time) * 1000
         try:
             event.outcome = "ERROR"
             event.latency_ms = duration_ms
-            event.metadata["error"] = str(e)
+            event.metadata["error"] = str(invocation_error)
             store.append(event)
-        except Exception as e:
-            logger.warning(f"Audit append failed: {e}")
-        raise HTTPException(status_code=502, detail=f"Invocation failed: {str(e)}")
+        except Exception:
+            logger.warning("Audit append failed", exc_info=True)
+        raise HTTPException(status_code=502, detail=f"Invocation failed: {invocation_error!s}") from invocation_error

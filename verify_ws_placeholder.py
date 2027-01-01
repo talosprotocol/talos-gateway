@@ -15,7 +15,6 @@ async def verify_ws():
     
     # Strategy: Start uvicorn as BG process
     # See next step instructions.
-    pass
 
 if __name__ == "__main__":
     pass
