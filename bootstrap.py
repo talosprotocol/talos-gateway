@@ -3,6 +3,8 @@ Bootstrap module for Talos Gateway.
 Sets up Dependency Injection container with SDK adapters.
 """
 
+from typing import Any, cast
+
 from dotenv import load_dotenv
 from talos_sdk.container import Container, get_container
 
@@ -27,16 +29,16 @@ def bootstrap() -> Container:
     if storage_type == "postgres":
         from src.adapters.postgres_admin_store import PostgresAdminStore
         from src.adapters.postgres_store import PostgresAuditStore
-        container.register(IAuditStorePort, PostgresAuditStore())
+        container.register(cast(Any, IAuditStorePort), PostgresAuditStore())
         container.register(PostgresAdminStore, PostgresAdminStore())
     else:
         # Fallback for dev mocks
         from src.adapters.postgres_admin_store import PostgresAdminStore
-        container.register(IAuditStorePort, InMemoryAuditStore())
+        container.register(cast(Any, IAuditStorePort), InMemoryAuditStore())
         container.register(PostgresAdminStore, PostgresAdminStore())
 
-    container.register(ICryptoPort, Ed25519CryptoAdapter())
-    container.register(IHashPort, NativeHashAdapter())
+    container.register(cast(Any, ICryptoPort), Ed25519CryptoAdapter())
+    container.register(cast(Any, IHashPort), NativeHashAdapter())
 
     return container
 

@@ -359,7 +359,7 @@ def gateway_status() -> dict[str, Any]:
 
 
 @app.post("/api/events", response_model=AuditEventResponse)
-async def create_event(event: AuditEventCreate) -> AuditEventResponse:
+async def create_event(event: AuditEventCreate) -> AuditEventResponse | JSONResponse:
     """Create a new audit event (Proxies to Audit Service)."""
     # Patch 2: Lock down boundary
     if not DEV_MODE:
@@ -515,7 +515,7 @@ def get_event_stats(
 
 
 # In-memory session store for MVP
-sessions = {}
+sessions: dict[str, dict[str, list[str]]] = {}
 
 
 class ChatRequest(BaseModel):

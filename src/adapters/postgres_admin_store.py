@@ -18,7 +18,7 @@ class PostgresAdminStore:
             self.dsn = f"postgresql://{db_user}:{db_pass}@{db_host}:5432/{db_name}"
         self._ensure_connection()
 
-    def _ensure_connection(self):
+    def _ensure_connection(self) -> None:
         try:
             self.conn = psycopg2.connect(self.dsn)
             self.conn.autocommit = True
@@ -26,7 +26,7 @@ class PostgresAdminStore:
             logger.exception("Failed to connect to Postgres (Admin Store)")
             self.conn = None
 
-    def _get_cursor(self):
+    def _get_cursor(self) -> RealDictCursor:
         if self.conn is None or self.conn.closed:
             self._ensure_connection()
         return self.conn.cursor(cursor_factory=RealDictCursor)
@@ -57,7 +57,7 @@ class PostgresAdminStore:
     def delete_role(self, role_id: str) -> bool:
         with self._get_cursor() as cur:
             cur.execute("DELETE FROM rbac_roles WHERE role_id = %s AND built_in = FALSE", (role_id,))
-            return cur.rowcount > 0
+            return int(cur.rowcount) > 0
 
     # --- RBAC Bindings ---
     def list_bindings(self) -> list[dict[str, Any]]:
@@ -83,7 +83,7 @@ class PostgresAdminStore:
     def delete_binding(self, principal_id: str) -> bool:
         with self._get_cursor() as cur:
             cur.execute("DELETE FROM rbac_bindings WHERE principal_id = %s", (principal_id,))
-            return cur.rowcount > 0
+            return int(cur.rowcount) > 0
 
     # --- Custom Secrets ---
     def list_secrets(self) -> list[dict[str, Any]]:
@@ -118,7 +118,7 @@ class PostgresAdminStore:
     def delete_secret(self, name: str) -> bool:
         with self._get_cursor() as cur:
             cur.execute("DELETE FROM custom_secrets WHERE name = %s", (name,))
-            return cur.rowcount > 0
+            return int(cur.rowcount) > 0
 
     # --- Platform Config ---
     def get_config(self, key: str = 'current') -> dict[str, Any] | None:

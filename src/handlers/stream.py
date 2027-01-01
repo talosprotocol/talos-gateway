@@ -1,4 +1,5 @@
 import logging
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -9,7 +10,7 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 @router.websocket("/api/events/stream")
-async def websocket_endpoint(websocket: WebSocket):
+async def websocket_endpoint(websocket: WebSocket) -> None:
     session_id, filters = await handle_handshake(websocket)
     
     if not session_id:
@@ -43,7 +44,7 @@ from fastapi.responses import StreamingResponse
 
 
 @router.get("/events")
-async def sse_audit_stream(request: Request):
+async def sse_audit_stream(request: Request) -> StreamingResponse:
     """
     Server-Sent Events endpoint for dashboard audit stream.
     Compatible with Talos Audit Service protocol.
@@ -51,7 +52,7 @@ async def sse_audit_stream(request: Request):
     session_id = str(uuid.uuid4())
     queue = manager.connect_sse(session_id)
     
-    async def event_generator():
+    async def event_generator() -> AsyncIterator[str]:
         try:
             # Send initial connection metadata
             yield f"event: meta\ndata: {json.dumps({'status':'connected', 'session_id': session_id})}\n\n"

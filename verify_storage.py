@@ -3,6 +3,7 @@ import os
 import sys
 import time
 import uuid
+from types import SimpleNamespace
 
 # Add current dir to path to import src
 sys.path.append(os.getcwd())
@@ -10,7 +11,7 @@ sys.path.append(os.getcwd())
 from src.adapters.postgres_store import PostgresAuditStore
 
 
-def wait_for_db(store, retries=30):
+def wait_for_db(store: PostgresAuditStore, retries: int = 30) -> None:
     for _ in range(retries):
         try:
             store._ensure_connection()
@@ -23,19 +24,17 @@ def wait_for_db(store, retries=30):
             time.sleep(2)
     raise ConnectionError("Could not connect to DB")
 
-def test_store():
+def test_store() -> None:
     print("Initializing Store...")
     store = PostgresAuditStore()
     wait_for_db(store)
     
     # Create stub event
-    class StubEvent:
-        pass
     
     eid = str(uuid.uuid4())
     ts = int(time.time())
     
-    event = StubEvent()
+    event = SimpleNamespace()
     event.event_id = eid
     event.schema_version = '1'
     event.timestamp = ts

@@ -150,7 +150,7 @@ async def get_kek_status(_: str = Depends(require_auth)) -> dict[str, Any]:
 
 # --- Key Rotation Logic ---
 
-async def perform_rotation(op_id: str):
+async def perform_rotation(op_id: str) -> None:
     """Simulated background rotation task."""
     op = active_rotations[op_id]
     try:
@@ -229,7 +229,7 @@ async def audit_stats(window_hours: int = 24, _: str = Depends(require_auth)) ->
     now = time.time()
     start_ts = now - (window_hours * 3600)
     
-    return store.stats(start_ts, now)
+    return cast(dict[str, Any], store.stats(start_ts, now))
 
 @router.get("/governance/logs")
 async def get_governance_logs(trace_id: str | None = None, limit: int = 50, _: str = Depends(require_auth)) -> dict[str, Any]:
@@ -243,7 +243,7 @@ async def get_governance_logs(trace_id: str | None = None, limit: int = 50, _: s
         }
         resp = await run_in_threadpool(requests.post, settings.tga_url, json=tga_payload, timeout=5)
         resp.raise_for_status()
-        return resp.json().get("result", {"entries": []})
+        return cast(dict[str, Any], resp.json().get("result", {"entries": []}))
     except Exception as e:
         logger.exception("Failed to fetch governance logs from TGA")
         return {"entries": [], "error": str(e)}

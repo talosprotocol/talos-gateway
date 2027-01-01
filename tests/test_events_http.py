@@ -1,12 +1,13 @@
 from unittest.mock import patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.adapters.errors import AuditReadUnavailable
 
 
-def test_list_events_audit_unavailable(monkeypatch):
+def test_list_events_audit_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOOL_SERVER_CONFIG_SOURCE", "file")
     from main import list_events
 

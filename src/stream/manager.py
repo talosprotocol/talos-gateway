@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import time
+from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
@@ -13,13 +14,13 @@ class ConnectionManager:
     Manages active WebSocket connections.
     Enforces backpressure: One Queue Per Connection.
     """
-    def __init__(self):
+    def __init__(self) -> None:
         # session_id -> {ws, queue, filters}
-        self.active_connections: dict[str, dict] = {}
+        self.active_connections: dict[str, dict[str, Any]] = {}
         self.queue_limit = 1000  # Max pending messages before SLOW_CONSUMER
-        self.background_tasks = set() # To hold references to consumer tasks
+        self.background_tasks: set[asyncio.Task[None]] = set() # To hold references to consumer tasks
 
-    def connect(self, websocket: WebSocket, session_id: str, filters: dict | None = None):
+    def connect(self, websocket: WebSocket, session_id: str, filters: dict[str, Any] | None = None) -> None:
         # WebSocket is already accepted by session handshake
         self.active_connections[session_id] = {
             "type": "ws",
@@ -36,8 +37,8 @@ class ConnectionManager:
         self.background_tasks.add(task)
         task.add_done_callback(self.background_tasks.discard)
 
-    def connect_sse(self, session_id: str, filters: dict | None = None) -> asyncio.Queue:
-        queue = asyncio.Queue(maxsize=self.queue_limit)
+    def connect_sse(self, session_id: str, filters: dict[str, Any] | None = None) -> asyncio.Queue[dict[str, Any]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=self.queue_limit)
         self.active_connections[session_id] = {
             "type": "sse",
             "queue": queue,
@@ -48,7 +49,7 @@ class ConnectionManager:
         logger.info(f"SSE Connected: {session_id}")
         return queue
 
-    def disconnect(self, session_id: str):
+    def disconnect(self, session_id: str) -> None:
         if session_id in self.active_connections:
             self.active_connections[session_id]["connected"] = False
             # We don't necessarily close the WS here if it's already closed
@@ -56,7 +57,7 @@ class ConnectionManager:
             del self.active_connections[session_id]
             logger.info(f"WS Disconnected: {session_id}")
 
-    async def send_personal_message(self, message: dict, session_id: str):
+    async def send_personal_message(self, message: dict[str, Any], session_id: str) -> None:
         if session_id not in self.active_connections:
             return
         
@@ -70,7 +71,7 @@ class ConnectionManager:
             logger.warning(f"Session {session_id} is SLOW CONSUMER. Disconnecting.")
             await self._disconnect_slow_consumer(session_id)
 
-    def _matches_filters(self, event: dict, filters: dict) -> bool:
+    def _matches_filters(self, event: dict[str, Any], filters: dict[str, Any] | None) -> bool:
         if not filters:
             return True
         
@@ -79,7 +80,7 @@ class ConnectionManager:
                 return False
         return True
 
-    async def broadcast_event(self, event: dict):
+    async def broadcast_event(self, event: dict[str, Any]) -> None:
         """
         Broadcasts event to all authorized listeners.
         """
@@ -101,7 +102,7 @@ class ConnectionManager:
             }
             await self.send_personal_message(msg, session_id)
 
-    async def _consumer_loop(self, session_id: str):
+    async def _consumer_loop(self, session_id: str) -> None:
         """
         Dedicated coroutine for sending messages to a specific client.
         Enforces serial sending standard.
@@ -111,7 +112,7 @@ class ConnectionManager:
 
         conn = self.active_connections[session_id]
         ws: WebSocket = conn["ws"]
-        queue: asyncio.Queue = conn["queue"]
+        queue: asyncio.Queue[dict[str, Any]] = conn["queue"]
 
         try:
             while conn["connected"]:
@@ -128,7 +129,7 @@ class ConnectionManager:
             logger.exception("Consumer loop error session")
             self.disconnect(session_id)
 
-    async def _disconnect_slow_consumer(self, session_id: str):
+    async def _disconnect_slow_consumer(self, session_id: str) -> None:
         if session_id not in self.active_connections:
             return
             

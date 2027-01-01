@@ -1,5 +1,6 @@
 import logging
 import os
+from types import SimpleNamespace
 from typing import Any, Protocol
 
 import psycopg2
@@ -38,7 +39,7 @@ class PostgresAuditStore:
             self.dsn = f"postgresql://{db_user}:{db_pass}@{db_host}:5432/{db_name}"
         self._ensure_connection()
 
-    def _ensure_connection(self):
+    def _ensure_connection(self) -> None:
         try:
             self.conn = psycopg2.connect(self.dsn)
             self.conn.autocommit = True
@@ -48,12 +49,12 @@ class PostgresAuditStore:
             # but methods will fail. Robustness usually implies retry.
             self.conn = None
 
-    def _get_cursor(self):
+    def _get_cursor(self) -> RealDictCursor:
         if self.conn is None or self.conn.closed:
             self._ensure_connection()
         return self.conn.cursor(cursor_factory=RealDictCursor)
 
-    def append(self, event) -> None:
+    def append(self, event: Any) -> None:
         try:
             with self._get_cursor() as cur:
                 cur.execute(
@@ -106,7 +107,7 @@ class PostgresAuditStore:
             with self._get_cursor() as cur:
                 query = "SELECT * FROM events"
                 where_clauses = []
-                params = []
+                params: list[object] = []
                 
                 if before:
                     where_clauses.append("cursor < %s")
@@ -143,7 +144,7 @@ class PostgresAuditStore:
             logger.exception("Failed to list events")
             raise AuditReadUnavailable("Audit read unavailable") from e
             
-    def stats(self, start_ts: float, end_ts: float) -> dict:
+    def stats(self, start_ts: float, end_ts: float) -> dict[str, Any]:
         """
         Compute dashboard aggregations using optimized columns.
         """
@@ -213,10 +214,8 @@ class PostgresAuditStore:
                 "request_volume_series": []
             }
 
-    def _map_row(self, row):
-        class EventObj:
-            def __init__(self, **entries):
-                self.__dict__.update(entries)
-        return EventObj(**row)
+    def _map_row(self, row: dict[str, Any]) -> SimpleNamespace:
+        return SimpleNamespace(**row)
+
 
 logger = logging.getLogger(__name__)

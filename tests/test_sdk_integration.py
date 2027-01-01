@@ -9,6 +9,7 @@ Verifies that:
 
 import os
 import sys
+from typing import Any, cast
 
 import pytest
 
@@ -26,14 +27,14 @@ pytestmark = pytest.mark.skipif(not SDK_AVAILABLE, reason="talos_sdk not install
 class TestBootstrap:
     """Test DI container bootstrap."""
 
-    def test_get_app_container_returns_container(self):
+    def test_get_app_container_returns_container(self) -> None:
         """Container is created on first call."""
         from bootstrap import get_app_container
 
         container = get_app_container()
         assert container is not None
 
-    def test_container_singleton(self):
+    def test_container_singleton(self) -> None:
         """Same container instance is reused."""
         from bootstrap import get_app_container
 
@@ -41,48 +42,48 @@ class TestBootstrap:
         c2 = get_app_container()
         assert c1 is c2
 
-    def test_audit_store_registered(self):
+    def test_audit_store_registered(self) -> None:
         """IAuditStorePort is registered."""
         from talos_sdk.ports.audit_store import IAuditStorePort
 
         from bootstrap import get_app_container
 
         container = get_app_container()
-        audit_store = container.resolve(IAuditStorePort)
+        audit_store = container.resolve(cast(Any, IAuditStorePort))
         assert audit_store is not None
 
-    def test_hash_port_registered(self):
+    def test_hash_port_registered(self) -> None:
         """IHashPort is registered."""
         from talos_sdk.ports.hash import IHashPort
 
         from bootstrap import get_app_container
 
         container = get_app_container()
-        hash_port = container.resolve(IHashPort)
+        hash_port = container.resolve(cast(Any, IHashPort))
         assert hash_port is not None
 
-    def test_crypto_port_registered(self):
+    def test_crypto_port_registered(self) -> None:
         """ICryptoPort is registered."""
         from talos_sdk.ports.crypto import ICryptoPort
 
         from bootstrap import get_app_container
 
         container = get_app_container()
-        crypto_port = container.resolve(ICryptoPort)
+        crypto_port = container.resolve(cast(Any, ICryptoPort))
         assert crypto_port is not None
 
 
 class TestCryptoPort:
     """Test cryptographic operations."""
 
-    def test_sign_and_verify(self):
+    def test_sign_and_verify(self) -> None:
         """Crypto port can sign and verify data."""
         from talos_sdk.ports.crypto import ICryptoPort
 
         from bootstrap import get_app_container
 
         container = get_app_container()
-        crypto = container.resolve(ICryptoPort)
+        crypto = container.resolve(cast(Any, ICryptoPort))
 
         # Use a test private key (32 bytes seed)
         test_key = b"\x00" * 32
@@ -93,7 +94,7 @@ class TestCryptoPort:
         assert signature is not None
         assert len(signature) == 64  # Ed25519 signature
 
-    def test_verify_valid_signature(self):
+    def test_verify_valid_signature(self) -> None:
         """Verify returns True for valid signature."""
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from talos_sdk.ports.crypto import ICryptoPort
@@ -101,7 +102,7 @@ class TestCryptoPort:
         from bootstrap import get_app_container
 
         container = get_app_container()
-        crypto = container.resolve(ICryptoPort)
+        crypto = container.resolve(cast(Any, ICryptoPort))
 
         # Generate key pair for test
         private_key = Ed25519PrivateKey.generate()
@@ -115,7 +116,7 @@ class TestCryptoPort:
         result = crypto.verify(message, signature, public_bytes)
         assert result is True
 
-    def test_verify_invalid_signature(self):
+    def test_verify_invalid_signature(self) -> None:
         """Verify returns False for invalid signature."""
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from talos_sdk.ports.crypto import ICryptoPort
@@ -123,7 +124,7 @@ class TestCryptoPort:
         from bootstrap import get_app_container
 
         container = get_app_container()
-        crypto = container.resolve(ICryptoPort)
+        crypto = container.resolve(cast(Any, ICryptoPort))
 
         private_key = Ed25519PrivateKey.generate()
         public_bytes = private_key.public_key().public_bytes_raw()
@@ -138,14 +139,14 @@ class TestCryptoPort:
 class TestHashPort:
     """Test hash port functionality."""
 
-    def test_canonical_hash(self):
+    def test_canonical_hash(self) -> None:
         """Hash port produces consistent hashes."""
         from talos_sdk.ports.hash import IHashPort
 
         from bootstrap import get_app_container
 
         container = get_app_container()
-        hash_port = container.resolve(IHashPort)
+        hash_port = container.resolve(cast(Any, IHashPort))
 
         data = {"key": "value", "number": 42}
         hash1 = hash_port.canonical_hash(data)
@@ -158,14 +159,14 @@ class TestHashPort:
 class TestAuditStore:
     """Test audit store operations."""
 
-    def test_append_and_list(self):
+    def test_append_and_list(self) -> None:
         """Can append and list events."""
         from talos_sdk.ports.audit_store import IAuditStorePort
 
         from bootstrap import get_app_container
 
         container = get_app_container()
-        store = container.resolve(IAuditStorePort)
+        store = container.resolve(cast(Any, IAuditStorePort))
 
         # Create a simple event-like object
         class SimpleEvent:

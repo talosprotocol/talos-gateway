@@ -9,7 +9,7 @@ from src.stream.types import CloseCode, ErrorCode, ErrorMessage, InitAckMessage,
 logger = logging.getLogger(__name__)
 
 # Simple Nonce Cache to prevent replay (Memory only for now, Redis for Prod)
-_nonce_cache = set()
+_nonce_cache: set[str] = set()
 
 def validate_nonce(nonce: str, ts_str: str) -> bool:
     """
@@ -47,7 +47,7 @@ def validate_nonce(nonce: str, ts_str: str) -> bool:
         
     return True
 
-async def handle_handshake(websocket: WebSocket) -> tuple[str | None, dict | None]:
+async def handle_handshake(websocket: WebSocket) -> tuple[str | None, dict[str, object] | None]:
     """
     Performs the strict Init handshake.
     Returns (session_id, filters) if successful, (None, None) if failed.

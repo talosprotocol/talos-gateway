@@ -1,8 +1,10 @@
 import asyncio
 from unittest.mock import patch
 
+import pytest
 
-def test_chat_tool_returns_result_after_audit(monkeypatch):
+
+def test_chat_tool_returns_result_after_audit(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOOL_SERVER_CONFIG_SOURCE", "file")
     from main import ChatRequest, chat_tool
 
@@ -23,7 +25,7 @@ def test_chat_tool_returns_result_after_audit(monkeypatch):
     ]
 
 
-def test_governance_logs_forward_query(monkeypatch):
+def test_governance_logs_forward_query(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TOOL_SERVER_CONFIG_SOURCE", "file")
     from src.routers.admin import get_governance_logs
 

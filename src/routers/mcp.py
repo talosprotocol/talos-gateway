@@ -183,11 +183,14 @@ def call_tool(
         # But 'append' takes an AuditEvent protocol.
         # Minimal object satisfying Protocol:
         class AuditEntry:
+            outcome: str
+            latency_ms: float
+            metadata: dict[str, Any]
+
             def __init__(self, **kwargs: Any) -> None:
                 self.__dict__.update(kwargs)
                 
-        from talos_sdk.ports.audit_store import AuditEvent
-        event: AuditEvent = AuditEntry(
+        event = AuditEntry(
             event_id=str(uuid.uuid4()),
             timestamp=time.time(),
             # Required fields for Postgres store:

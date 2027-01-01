@@ -1,4 +1,5 @@
-from unittest.mock import patch
+from collections.abc import Iterator
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -7,13 +8,13 @@ from src.adapters.postgres_store import PostgresAuditStore
 
 
 @pytest.fixture
-def reader():
+def reader() -> Iterator[tuple[PostgresAuditStore, MagicMock]]:
     store = object.__new__(PostgresAuditStore)
     with patch.object(store, "_get_cursor") as connection:
         yield store, connection.return_value.__enter__.return_value
 
 
-def test_query_failure_and_retry_keep_cursor_and_filters(reader):
+def test_query_failure_and_retry_keep_cursor_and_filters(reader: tuple[PostgresAuditStore, MagicMock]) -> None:
     store, cursor = reader
     cursor.execute.side_effect = [RuntimeError("unavailable"), None]
     cursor.fetchall.return_value = []
@@ -31,7 +32,7 @@ def test_query_failure_and_retry_keep_cursor_and_filters(reader):
     assert result.next_cursor is None
 
 
-def test_genuine_empty_history(reader):
+def test_genuine_empty_history(reader: tuple[PostgresAuditStore, MagicMock]) -> None:
     store, cursor = reader
     cursor.fetchall.return_value = []
     result = store.list()
