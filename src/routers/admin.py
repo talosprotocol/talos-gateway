@@ -1,15 +1,23 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Request
-from typing import Any, cast, Dict, Optional
+import asyncio
+import logging
 import os
 import time
 import uuid
+from typing import Any, cast
+
+import requests
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from bootstrap import get_app_container
 from talos_sdk.ports.audit_store import IAuditStorePort
-from src.auth import require_auth
+
+from bootstrap import get_app_container
 from src.adapters.postgres_admin_store import PostgresAdminStore
+from src.auth import require_auth
+from src.config import settings
 from src.crypto import SecretEncryptor
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/v1", tags=["admin"])
 
 # --- Models ---
@@ -29,16 +37,16 @@ class RotationOperation(BaseModel):
     target_kek_id: str
     stats: RotationStats
     started_at: str
-    completed_at: Optional[str] = None
-    message: Optional[str] = None
+    completed_at: str | None = None
+    message: str | None = None
 
 # Global state for rotation operations (In-memory for MVP, could be in DB)
-active_rotations: Dict[str, RotationOperation] = {}
+active_rotations: dict[str, RotationOperation] = {}
 
 # --- Identity & Status ---
 
 @router.get("/me")
-async def get_current_user(_: str = Depends(require_auth)) -> Dict[str, Any]:
+async def get_current_user(_: str = Depends(require_auth)) -> dict[str, Any]:
     return {
         "id": "admin-001",
         "email": os.getenv("ADMIN_EMAIL", "admin@talos.security"),
@@ -47,7 +55,7 @@ async def get_current_user(_: str = Depends(require_auth)) -> Dict[str, Any]:
     }
 
 @router.get("/gateway/status")
-async def get_gateway_status(request: Request, _: str = Depends(require_auth)) -> Dict[str, Any]:
+async def get_gateway_status(request: Request, _: str = Depends(require_auth)) -> dict[str, Any]:
     """Get aggregated health and system status."""
     uptime = time.time() - getattr(request.app.state, 'start_time', time.time())
     return {
@@ -61,7 +69,7 @@ async def get_gateway_status(request: Request, _: str = Depends(require_auth)) -
 # --- Secrets Management ---
 
 @router.get("/secrets")
-async def list_secrets(_: str = Depends(require_auth)) -> Dict[str, Any]:
+async def list_secrets(_: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     
@@ -97,7 +105,7 @@ async def list_secrets(_: str = Depends(require_auth)) -> Dict[str, Any]:
     }
 
 @router.post("/secrets")
-async def create_secret(secret: SecretCreate, _: str = Depends(require_auth)) -> Dict[str, Any]:
+async def create_secret(secret: SecretCreate, _: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     encryptor = SecretEncryptor() # Uses TALOS_MASTER_KEY from env
@@ -112,7 +120,7 @@ async def create_secret(secret: SecretCreate, _: str = Depends(require_auth)) ->
     return {"status": "created", "name": secret.name}
 
 @router.delete("/secrets/{name}")
-async def delete_secret(name: str, _: str = Depends(require_auth)) -> Dict[str, bool]:
+async def delete_secret(name: str, _: str = Depends(require_auth)) -> dict[str, bool]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     success = store.delete_secret(name)
@@ -123,7 +131,7 @@ async def delete_secret(name: str, _: str = Depends(require_auth)) -> Dict[str, 
     return {"success": True}
 
 @router.get("/secrets/kek-status")
-async def get_kek_status(_: str = Depends(require_auth)) -> Dict[str, Any]:
+async def get_kek_status(_: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     
@@ -142,7 +150,7 @@ async def get_kek_status(_: str = Depends(require_auth)) -> Dict[str, Any]:
 
 # --- Key Rotation Logic ---
 
-async def perform_rotation(op_id: str):
+async def perform_rotation(op_id: str) -> None:
     """Simulated background rotation task."""
     op = active_rotations[op_id]
     try:
@@ -150,7 +158,7 @@ async def perform_rotation(op_id: str):
         store = container.resolve(PostgresAdminStore)
         
         # Simulate work
-        time.sleep(2)
+        await asyncio.sleep(2)
         op.stats.scanned = op.stats.rotated = 5 # Mock 5 secrets rotated
         op.status = 'COMPLETED'
         ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -160,11 +168,12 @@ async def perform_rotation(op_id: str):
         # PERSIST rotation metadata
         store.set_metadata("last_kek_rotation", ts)
     except Exception as e:
+        logger.exception("Rotation task failed")
         op.status = 'FAILED'
         op.message = str(e)
 
 @router.post("/secrets/rotate-all")
-async def rotate_all_secrets(background_tasks: BackgroundTasks, _: str = Depends(require_auth)) -> Dict[str, Any]:
+async def rotate_all_secrets(background_tasks: BackgroundTasks, _: str = Depends(require_auth)) -> dict[str, Any]:
     # Check if a rotation is already running
     for op in active_rotations.values():
         if op.status == 'RUNNING':
@@ -196,7 +205,7 @@ async def get_rotation_status(op_id: str, _: str = Depends(require_auth)) -> Rot
 # --- Telemetry & Audit Statistics ---
 
 @router.get("/telemetry/stats")
-async def telemetry_stats(window_hours: int = 24, _: str = Depends(require_auth)) -> Dict[str, Any]:
+async def telemetry_stats(window_hours: int = 24, _: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(cast(Any, IAuditStorePort))
     
@@ -213,17 +222,17 @@ async def telemetry_stats(window_hours: int = 24, _: str = Depends(require_auth)
     }
 
 @router.get("/audit/stats")
-async def audit_stats(window_hours: int = 24, _: str = Depends(require_auth)) -> Dict[str, Any]:
+async def audit_stats(window_hours: int = 24, _: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(cast(Any, IAuditStorePort))
     
     now = time.time()
     start_ts = now - (window_hours * 3600)
     
-    return store.stats(start_ts, now)
+    return cast(dict[str, Any], store.stats(start_ts, now))
 
 @router.get("/governance/logs")
-async def get_governance_logs(trace_id: Optional[str] = None, limit: int = 50, _: str = Depends(require_auth)) -> Dict[str, Any]:
+async def get_governance_logs(trace_id: str | None = None, limit: int = 50, _: str = Depends(require_auth)) -> dict[str, Any]:
     """Proxy to TGA's log export tool."""
     try:
         tga_payload = {
@@ -232,9 +241,9 @@ async def get_governance_logs(trace_id: Optional[str] = None, limit: int = 50, _
             "params": {"trace_id": trace_id, "limit": limit},
             "id": str(uuid.uuid4())
         }
-        resp = requests.post(TGA_URL, json=tga_payload, timeout=5)
+        resp = await run_in_threadpool(requests.post, settings.tga_url, json=tga_payload, timeout=5)
         resp.raise_for_status()
-        return resp.json().get("result", {"entries": []})
+        return cast(dict[str, Any], resp.json().get("result", {"entries": []}))
     except Exception as e:
-        logger.error(f"Failed to fetch governance logs from TGA: {e}")
+        logger.exception("Failed to fetch governance logs from TGA")
         return {"entries": [], "error": str(e)}

@@ -1,6 +1,8 @@
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
-from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
+
 from bootstrap import get_app_container
 from src.adapters.postgres_admin_store import PostgresAdminStore
 from src.auth import require_auth
@@ -10,16 +12,16 @@ router = APIRouter(prefix="/admin/v1/rbac", tags=["rbac"])
 class RbacRole(BaseModel):
     role_id: str
     name: str
-    description: Optional[str] = None
-    permissions: List[str]
+    description: str | None = None
+    permissions: list[str]
     built_in: bool = False
 
 class RbacBinding(BaseModel):
     principal_id: str
-    bindings: List[Dict[str, str]] # List of {role_id, scope}
+    bindings: list[dict[str, str]] # List of {role_id, scope}
 
 @router.get("/roles")
-async def list_roles(_: str = Depends(require_auth)) -> Dict[str, Any]:
+async def list_roles(_: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     roles = store.list_roles()
@@ -35,7 +37,7 @@ async def upsert_role(role: RbacRole, _: str = Depends(require_auth)) -> RbacRol
     return RbacRole(**updated)
 
 @router.delete("/roles/{role_id}")
-async def delete_role(role_id: str, _: str = Depends(require_auth)) -> Dict[str, bool]:
+async def delete_role(role_id: str, _: str = Depends(require_auth)) -> dict[str, bool]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     success = store.delete_role(role_id)
@@ -49,7 +51,7 @@ async def delete_role(role_id: str, _: str = Depends(require_auth)) -> Dict[str,
     return {"success": True}
 
 @router.get("/bindings")
-async def list_bindings(_: str = Depends(require_auth)) -> Dict[str, Any]:
+async def list_bindings(_: str = Depends(require_auth)) -> dict[str, Any]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     bindings = store.list_bindings()
@@ -63,7 +65,7 @@ async def upsert_binding(binding: RbacBinding, _: str = Depends(require_auth)) -
     return RbacBinding(**updated)
 
 @router.delete("/bindings/{principal_id}")
-async def delete_binding(principal_id: str, _: str = Depends(require_auth)) -> Dict[str, bool]:
+async def delete_binding(principal_id: str, _: str = Depends(require_auth)) -> dict[str, bool]:
     container = get_app_container()
     store = container.resolve(PostgresAdminStore)
     success = store.delete_binding(principal_id)

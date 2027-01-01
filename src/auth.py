@@ -1,6 +1,8 @@
 import os
+from typing import cast
+
 import jwt
-from fastapi import Depends, HTTPException, Header
+from fastapi import Depends, Header, HTTPException
 
 # Configuration
 # AUTH_ADMIN_SECRET is used by the dashboard to sign internal admin requests
@@ -20,7 +22,7 @@ def verify_token_header(authorization: str = Header(None)) -> str:
         raise HTTPException(status_code=401, detail="Invalid authorization scheme")
     return authorization.split(" ")[1]
 
-async def require_auth(token: str = Depends(verify_token_header)):
+async def require_auth(token: str = Depends(verify_token_header)) -> str:
     """
     Enforce authentication. Returns principal.
     Supports both legacy static tokens and modern signed JWTs.
@@ -31,7 +33,7 @@ async def require_auth(token: str = Depends(verify_token_header)):
     # 1. Try modern JWT validation
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
-        return payload.get("sub", "admin-user")
+        return cast(str, payload.get("sub", "admin-user"))
     except jwt.PyJWTError:
         # 2. Fallback to legacy static token
         if token == SECRET_KEY:

@@ -5,7 +5,7 @@
 # But this agent env doesn't have app running. 
 # We should try to start it.
 
-async def verify_ws():
+async def verify_ws() -> None:
     print("Starting WS Verification...")
     
     # Needs running server. 
@@ -15,7 +15,6 @@ async def verify_ws():
     
     # Strategy: Start uvicorn as BG process
     # See next step instructions.
-    pass
 
 if __name__ == "__main__":
     pass

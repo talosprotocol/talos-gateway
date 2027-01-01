@@ -1,13 +1,14 @@
 import logging
 import os
+from typing import Any
+
 import psycopg2
-from psycopg2.extras import RealDictCursor, Json
-from typing import List, Optional, Any, Dict
+from psycopg2.extras import Json, RealDictCursor
 
 logger = logging.getLogger(__name__)
 
 class PostgresAdminStore:
-    def __init__(self, dsn: Optional[str] = None):
+    def __init__(self, dsn: str | None = None):
         self.dsn = dsn or os.getenv("TALOS_DATABASE_URL")
         if not self.dsn:
             db_user = os.getenv("DB_USER")
@@ -17,26 +18,26 @@ class PostgresAdminStore:
             self.dsn = f"postgresql://{db_user}:{db_pass}@{db_host}:5432/{db_name}"
         self._ensure_connection()
 
-    def _ensure_connection(self):
+    def _ensure_connection(self) -> None:
         try:
             self.conn = psycopg2.connect(self.dsn)
             self.conn.autocommit = True
-        except Exception as e:
-            logger.error(f"Failed to connect to Postgres (Admin Store): {e}")
+        except Exception:
+            logger.exception("Failed to connect to Postgres (Admin Store)")
             self.conn = None
 
-    def _get_cursor(self):
+    def _get_cursor(self) -> RealDictCursor:
         if self.conn is None or self.conn.closed:
             self._ensure_connection()
         return self.conn.cursor(cursor_factory=RealDictCursor)
 
     # --- RBAC Roles ---
-    def list_roles(self) -> List[Dict[str, Any]]:
+    def list_roles(self) -> list[dict[str, Any]]:
         with self._get_cursor() as cur:
             cur.execute("SELECT * FROM rbac_roles ORDER BY role_id ASC")
             return [dict(row) for row in cur.fetchall()]
 
-    def upsert_role(self, role_id: str, name: str, description: str, permissions: List[str], built_in: bool = False) -> Dict[str, Any]:
+    def upsert_role(self, role_id: str, name: str, description: str, permissions: list[str], built_in: bool = False) -> dict[str, Any]:
         with self._get_cursor() as cur:
             cur.execute(
                 """
@@ -56,15 +57,15 @@ class PostgresAdminStore:
     def delete_role(self, role_id: str) -> bool:
         with self._get_cursor() as cur:
             cur.execute("DELETE FROM rbac_roles WHERE role_id = %s AND built_in = FALSE", (role_id,))
-            return cur.rowcount > 0
+            return int(cur.rowcount) > 0
 
     # --- RBAC Bindings ---
-    def list_bindings(self) -> List[Dict[str, Any]]:
+    def list_bindings(self) -> list[dict[str, Any]]:
         with self._get_cursor() as cur:
             cur.execute("SELECT * FROM rbac_bindings ORDER BY principal_id ASC")
             return [dict(row) for row in cur.fetchall()]
 
-    def upsert_binding(self, principal_id: str, bindings: List[Dict[str, str]]) -> Dict[str, Any]:
+    def upsert_binding(self, principal_id: str, bindings: list[dict[str, str]]) -> dict[str, Any]:
         with self._get_cursor() as cur:
             cur.execute(
                 """
@@ -82,21 +83,21 @@ class PostgresAdminStore:
     def delete_binding(self, principal_id: str) -> bool:
         with self._get_cursor() as cur:
             cur.execute("DELETE FROM rbac_bindings WHERE principal_id = %s", (principal_id,))
-            return cur.rowcount > 0
+            return int(cur.rowcount) > 0
 
     # --- Custom Secrets ---
-    def list_secrets(self) -> List[Dict[str, Any]]:
+    def list_secrets(self) -> list[dict[str, Any]]:
         with self._get_cursor() as cur:
             cur.execute("SELECT name, kek_id, created_at, updated_at FROM custom_secrets ORDER BY name ASC")
             return [dict(row) for row in cur.fetchall()]
 
-    def get_secret(self, name: str) -> Optional[Dict[str, Any]]:
+    def get_secret(self, name: str) -> dict[str, Any] | None:
         with self._get_cursor() as cur:
             cur.execute("SELECT * FROM custom_secrets WHERE name = %s", (name,))
             row = cur.fetchone()
             return dict(row) if row else None
 
-    def upsert_secret(self, name: str, kek_id: str, ciphertext: str, iv: str, tag: str) -> Dict[str, Any]:
+    def upsert_secret(self, name: str, kek_id: str, ciphertext: str, iv: str, tag: str) -> dict[str, Any]:
         with self._get_cursor() as cur:
             cur.execute(
                 """
@@ -117,16 +118,16 @@ class PostgresAdminStore:
     def delete_secret(self, name: str) -> bool:
         with self._get_cursor() as cur:
             cur.execute("DELETE FROM custom_secrets WHERE name = %s", (name,))
-            return cur.rowcount > 0
+            return int(cur.rowcount) > 0
 
     # --- Platform Config ---
-    def get_config(self, key: str = 'current') -> Optional[Dict[str, Any]]:
+    def get_config(self, key: str = 'current') -> dict[str, Any] | None:
         with self._get_cursor() as cur:
             cur.execute("SELECT data, version FROM platform_config WHERE config_key = %s", (key,))
             row = cur.fetchone()
             return dict(row) if row else None
 
-    def save_config(self, data: Dict[str, Any], key: str = 'current') -> None:
+    def save_config(self, data: dict[str, Any], key: str = 'current') -> None:
         with self._get_cursor() as cur:
             cur.execute(
                 """
@@ -152,8 +153,8 @@ class PostgresAdminStore:
                     """,
                     (f"metadata:{key}", Json(value))
                 )
-        except Exception as e:
-            logger.error(f"Failed to set metadata {key}: {e}")
+        except Exception:
+            logger.exception("Failed to set metadata entry")
 
     def get_metadata(self, key: str, default: Any = None) -> Any:
         try:
@@ -161,6 +162,6 @@ class PostgresAdminStore:
                 cur.execute("SELECT data FROM platform_config WHERE config_key = %s", (f"metadata:{key}",))
                 row = cur.fetchone()
                 return row['data'] if row else default
-        except Exception as e:
-            logger.error(f"Failed to get metadata {key}: {e}")
+        except Exception:
+            logger.exception("Failed to get metadata entry")
             return default

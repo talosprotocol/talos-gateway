@@ -1,11 +1,12 @@
 import os
+
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from typing import Tuple, Optional
+
 
 class SecretEncryptor:
     """Helper for encrypting/decrypting secrets using AES-GCM."""
     
-    def __init__(self, key: Optional[bytes] = None):
+    def __init__(self, key: bytes | None = None):
         # The master key (KEK) should be provided or loaded from env
         self.key = key or os.getenv("TALOS_MASTER_KEY", "0" * 32).encode()
         if len(self.key) != 32:
@@ -13,7 +14,7 @@ class SecretEncryptor:
             self.key = (self.key + b"0" * 32)[:32]
         self.aesgcm = AESGCM(self.key)
 
-    def encrypt(self, plaintext: str) -> Tuple[str, str, str]:
+    def encrypt(self, plaintext: str) -> tuple[str, str, str]:
         """Encrypts a string and returns (ciphertext_hex, iv_hex, tag_hex)."""
         iv = os.urandom(12) # Standard 96-bit IV
         data = plaintext.encode()

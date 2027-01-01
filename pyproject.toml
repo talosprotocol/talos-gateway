@@ -5,12 +5,15 @@ description = "Talos Protocol API Gateway"
 requires-python = ">=3.10"
 license = "Apache-2.0"
 dependencies = [
+    "python-dotenv",
+    "psycopg2-binary",
+    "PyJWT",
     "fastapi",
     "uvicorn",
     "pydantic",
     "requests>=2.32.2",
     "prometheus-client",
-    "talos-sdk-py @ git+https://github.com/talosprotocol/talos-sdk-py.git"
+    "talos-sdk-py @ git+https://github.com/talosprotocol/talos-sdk-py.git@efbb270f24f1ece443213c567f26ddb979b1411e"
 ]
 
 [project.optional-dependencies]
@@ -20,7 +23,8 @@ dev = [
     "mypy",
     "types-requests",
     "types-redis",
-    "types-PyYAML"
+    "types-PyYAML",
+    "pytest-cov"
 ]
 
 [tool.setuptools]
@@ -29,14 +33,17 @@ py-modules = ["main", "bootstrap"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+extend-exclude = [".agents", ".ci"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]
 python_files = "test_*.py"
 
 [tool.mypy]
 python_version = "3.10"
 strict = true
+exclude = '^(?:\./)?\.(?:agents|ci)/'
 mypy_path = "../../sdks/python/src:../../contracts/python"
 explicit_package_bases = true
 namespace_packages = true

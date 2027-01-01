@@ -1,14 +1,17 @@
 import os
 import sys
+from typing import Any, cast
+
 from talos_config import ConfigurationLoader
 
+
 class GatewayConfig:
-    def __init__(self):
+    def __init__(self) -> None:
         loader = ConfigurationLoader("gateway")
         
         # Legacy Shim: Map old env vars to config dict before loading
         # This allows the loader to prioritize them if they exist (treated as defaults or pre-load)
-        legacy_defaults = {}
+        legacy_defaults: dict[str, Any] = {}
         if os.getenv("TALOS_AUDIT_URL"):
             legacy_defaults["audit_url"] = os.getenv("TALOS_AUDIT_URL")
             print("WARNING: Using legacy env var TALOS_AUDIT_URL. Please update to config.yaml or TALOS__AUDIT_URL.", file=sys.stderr)
@@ -20,7 +23,7 @@ class GatewayConfig:
             legacy_defaults["tga_url"] = os.getenv("TGA_URL")
             
         if os.getenv("DEV_MODE"):
-            legacy_defaults["dev_mode"] = os.getenv("DEV_MODE").lower() == "true"
+            legacy_defaults["dev_mode"] = os.environ["DEV_MODE"].lower() == "true"
 
         # Load Configuration
         self._data = loader.load(defaults=legacy_defaults)
@@ -35,22 +38,22 @@ class GatewayConfig:
 
     @property
     def audit_url(self) -> str:
-        return self._data.get("audit_url", "http://talos-audit-service:8001")
+        return cast(str, self._data.get("audit_url", "http://talos-audit-service:8001"))
 
     @property
     def ollama_url(self) -> str:
-        return self._data.get("ollama_url", "http://ollama:11434")
+        return cast(str, self._data.get("ollama_url", "http://ollama:11434"))
 
     @property
     def tga_url(self) -> str:
-        return self._data.get("tga_url", "http://talos-governance-agent:8083")
+        return cast(str, self._data.get("tga_url", "http://talos-governance-agent:8083"))
 
     @property
     def dev_mode(self) -> bool:
-        return self._data.get("dev_mode", False)
+        return cast(bool, self._data.get("dev_mode", False))
         
     @property
     def region(self) -> str:
-        return self._data.get("global", {}).get("region", os.getenv("TALOS_REGION", "local"))
+        return cast(str, self._data.get("global", {}).get("region", os.getenv("TALOS_REGION", "local")))
 
 settings = GatewayConfig()

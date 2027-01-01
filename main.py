@@ -12,24 +12,27 @@ import time
 import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Set, cast
+from typing import Any, cast
 
 import requests
-from bootstrap import get_app_container
 from dotenv import load_dotenv
-from fastapi import FastAPI, Query, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel
-from src.config import settings
-from src.handlers import stream
-from src.routers import admin, mcp, rbac, config
-from src.routers.mcp import MCP_REGISTRY
-from src.stream.manager import ConnectionManager, manager as ws_manager
 from talos_sdk.ports.audit_store import IAuditStorePort
 from talos_sdk.ports.hash import IHashPort
+
+from bootstrap import get_app_container
+from src.adapters.errors import AuditReadUnavailable
+from src.config import settings
+from src.handlers import stream
+from src.routers import admin, config, mcp, rbac
+from src.routers.mcp import MCP_REGISTRY
+from src.stream.manager import ConnectionManager
+from src.stream.manager import manager as ws_manager
 
 # Configure Logging
 logging.basicConfig(level=logging.INFO)
@@ -60,14 +63,13 @@ print(
 
 
 # Global background tasks reference
-background_tasks: Set[asyncio.Task[Any]] = set()
+background_tasks: set[asyncio.Task[Any]] = set()
 TOOL_CHAT = "chat"
 
 
 class ConnectorError(Exception):
     """Custom exception for connector failures."""
 
-    pass
 
 
 # UUIDv7 generator for Python < 3.13 compatibility
@@ -166,8 +168,8 @@ class AuditEventCreate(BaseModel):
     event_type: str
     actor: str
     action: str
-    resource: Optional[str] = None
-    metadata: Optional[Dict[str, Any]] = None
+    resource: str | None = None
+    metadata: dict[str, Any] | None = None
 
 
 class AuditEventResponse(BaseModel):
@@ -178,7 +180,7 @@ class AuditEventResponse(BaseModel):
     event_type: str
     actor: str
     action: str
-    resource: Optional[str] = None
+    resource: str | None = None
     integrity_hash: str
 
 
@@ -197,11 +199,12 @@ def _check_schema_version_cached(timestamp: int) -> tuple[str, str]:
         store.stats(TimeRange(start=0, end=time.time()))
         return "v1", "v1"
     except Exception:
+        logger.exception("Schema probe failed")
         return "unknown", "v1"
 
 
 @app.get("/healthz")
-def healthz() -> Dict[str, Any]:
+def healthz() -> dict[str, Any]:
     """Liveness probe - no dependency checks"""
     return {
         "status": "ok",
@@ -218,14 +221,14 @@ async def health_ollama() -> Any:
     try:
         # Pydantic fetch is slow here, use requests or httpx.
         # Using requests for consistency with other parts of gateway.
-        resp = requests.get(f"{url}/api/tags", timeout=2)
+        resp = await run_in_threadpool(requests.get, f"{url}/api/tags", timeout=2)
         if resp.status_code == 200:
             return {"status": "online"}
         return JSONResponse(
             status_code=503,
             content={"status": "offline", "error": f"Ollama returned {resp.status_code}"},
         )
-    except Exception as e:
+    except requests.RequestException as e:
         return JSONResponse(status_code=503, content={"status": "offline", "error": str(e)})
 
 
@@ -234,14 +237,14 @@ async def health_tga() -> Any:
     """Proxy health check to Governance Agent."""
     url = os.getenv("TGA_URL", "http://talos-governance-agent:8083")
     try:
-        resp = requests.get(f"{url}/health", timeout=2)
+        resp = await run_in_threadpool(requests.get, f"{url}/health", timeout=2)
         if resp.status_code == 200:
             return {"status": "online"}
         return JSONResponse(
             status_code=503,
             content={"status": "offline", "error": f"TGA returned {resp.status_code}"},
         )
-    except Exception as e:
+    except requests.RequestException as e:
         return JSONResponse(status_code=503, content={"status": "offline", "error": str(e)})
 
 
@@ -266,7 +269,7 @@ def readyz() -> Any:
 
 
 @app.get("/version")
-def version() -> Dict[str, Any]:
+def version() -> dict[str, Any]:
     """Version information endpoint"""
     return {
         "version": VERSION,
@@ -280,7 +283,7 @@ def version() -> Dict[str, Any]:
 def _get_metric_percentile(metric: Any, percentile: float) -> float:
     """Extract approximate percentile from Prometheus histogram buckets."""
     try:
-        samples = list(metric.collect())[0].samples
+        samples = next(iter(metric.collect())).samples
         buckets = []
         total_count = 0
         for s in samples:
@@ -305,15 +308,15 @@ def _get_metric_percentile(metric: Any, percentile: float) -> float:
             prev_le = le
             prev_count = count
         return float(buckets[-1][0] * 1000.0)
-    except Exception:
+    except (AttributeError, KeyError, TypeError, ValueError, StopIteration):
         return 0.0
 
 
 @app.get("/metrics/summary")
-def metrics_summary() -> Dict[str, Any]:
+def metrics_summary() -> dict[str, Any]:
     """Summary metrics for TUI/Dashboard"""
     # Extract total from counter
-    samples = list(REQUEST_COUNT.collect())[0].samples
+    samples = next(iter(REQUEST_COUNT.collect())).samples
     total_reqs = sum(s.value for s in samples)
 
     return {
@@ -333,10 +336,10 @@ async def metrics() -> Response:
 
 
 @app.get("/api/gateway/status")
-def gateway_status() -> Dict[str, Any]:
+def gateway_status() -> dict[str, Any]:
     """Gateway status endpoint for integration tests."""
     uptime = int(time.time() - START_TIME)
-    total_reqs = sum(s.value for s in list(REQUEST_COUNT.collect())[0].samples)
+    total_reqs = sum(s.value for s in next(iter(REQUEST_COUNT.collect())).samples)
 
     return {
         "schema_version": "1",
@@ -356,7 +359,7 @@ def gateway_status() -> Dict[str, Any]:
 
 
 @app.post("/api/events", response_model=AuditEventResponse)
-async def create_event(event: AuditEventCreate) -> AuditEventResponse:
+async def create_event(event: AuditEventCreate) -> AuditEventResponse | JSONResponse:
     """Create a new audit event (Proxies to Audit Service)."""
     # Patch 2: Lock down boundary
     if not DEV_MODE:
@@ -422,20 +425,20 @@ async def create_event(event: AuditEventCreate) -> AuditEventResponse:
                 status_code=res.status_code,
                 content={"error": "Audit service rejection", "details": res.text[:100]},
             )
-    except Exception as e:
+    except Exception:
         AUDIT_FORWARD_FAILURE.inc()
-        logger.error(f"Failed to forward audit event: {e}")
+        logger.exception("Failed to forward audit event")
         return JSONResponse(status_code=503, content={"error": "Audit Service Unavailable"})
 
 
 @app.get("/api/events")
 def list_events(
     limit: int = 100,
-    cursor: Optional[str] = None,
-    session_id: Optional[str] = None,
-    correlation_id: Optional[str] = None,
-    outcome: Optional[str] = None,
-) -> Dict[str, Any]:
+    cursor: str | None = None,
+    session_id: str | None = None,
+    correlation_id: str | None = None,
+    outcome: str | None = None,
+) -> dict[str, Any]:
     """List recent audit events with filters."""
     container = get_app_container()
     audit_store = container.resolve(cast(Any, IAuditStorePort))
@@ -448,7 +451,10 @@ def list_events(
     if outcome:
         filters["outcome"] = outcome
 
-    page = audit_store.list(before=cursor, limit=limit, filters=filters)
+    try:
+        page = audit_store.list(before=cursor, limit=limit, filters=filters)
+    except AuditReadUnavailable as exc:
+        raise HTTPException(status_code=503, detail={"code": "TALOS_AUDIT_UNAVAILABLE"}) from exc
 
     return {
         "items": [
@@ -498,7 +504,7 @@ class TimeRange(BaseModel):
 @app.get("/api/events/stats")
 def get_event_stats(
     from_ts: float = Query(..., alias="from"), to_ts: float = Query(..., alias="to")
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Get audit statistics."""
     container = get_app_container()
     audit_store = container.resolve(cast(Any, IAuditStorePort))
@@ -509,18 +515,18 @@ def get_event_stats(
 
 
 # In-memory session store for MVP
-sessions = {}
+sessions: dict[str, dict[str, list[str]]] = {}
 
 
 class ChatRequest(BaseModel):
     session_id: str
     model: str
-    messages: List[Dict[str, Any]]
-    capability: Optional[str] = None
+    messages: list[dict[str, Any]]
+    capability: str | None = None
     temperature: float = 0.7
     max_tokens: int = 512
     timeout_ms: int = 60000
-    client_request_id: Optional[str] = None
+    client_request_id: str | None = None
 
 
 def verify_capability(req: ChatRequest) -> bool:
@@ -540,7 +546,7 @@ def verify_capability(req: ChatRequest) -> bool:
     )
 
 
-def invoke_connector_chat(req: ChatRequest, correlation_id: str) -> Dict[str, Any]:
+def invoke_connector_chat(req: ChatRequest, correlation_id: str) -> dict[str, Any]:
     """Low-level connector invocation."""
     invoke_payload = {
         "method": "tools/call",
@@ -660,12 +666,11 @@ async def chat_tool(req: ChatRequest) -> Any:
         if mcp_res.get("error"):
             return JSONResponse(status_code=500, content=mcp_res["error"])
         # Ensure strict Dict return
-        result: Dict[str, Any] = mcp_res.get("result", {}) or {}
-        store.append(event)
+        result: dict[str, Any] = mcp_res.get("result", {}) or {}
         return result
 
     except Exception as e:
-        logger.error(f"Failed to audit tool call: {e}")
+        logger.exception("Failed to audit tool call")
         await emit_audit_event(
             audit_store,
             hash_port,
@@ -693,9 +698,9 @@ async def emit_audit_event(
     method: str,
     resource: str,
     outcome: str = "OK",
-    denial_reason: Optional[str] = None,
-    latency_ms: Optional[float] = None,
-    metadata: Optional[Dict[str, Any]] = None,
+    denial_reason: str | None = None,
+    latency_ms: float | None = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Internal side-effect audit emitter (Synchronous Proxy)."""
     logger = logging.getLogger("gateway-audit-internal")
@@ -742,9 +747,9 @@ async def emit_audit_event(
         else:
             AUDIT_FORWARD_FAILURE.inc()
             logger.error(f"❌ Side-effect audit {eid} failed with {res.status_code}")
-    except Exception as e:
+    except Exception:
         AUDIT_FORWARD_FAILURE.inc()
-        logger.error(f"❌ Critical failure forwarding internal audit: {e}")
+        logger.exception("❌ Critical failure forwarding internal audit")
 
     # Broadcast (Async) for local TUI/WS viewers
     await ws_manager.broadcast_event(internal_payload)

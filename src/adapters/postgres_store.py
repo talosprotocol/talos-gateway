@@ -1,8 +1,11 @@
 import logging
 import os
+from types import SimpleNamespace
+from typing import Any, Protocol
+
 import psycopg2
-from psycopg2.extras import RealDictCursor, Json
-from typing import List, Optional, Protocol, Any
+from psycopg2.extras import Json, RealDictCursor
+
 
 # We define the Protocols here to ensure runtime compatibility 
 # even if talos_sdk imports fail in this content generation context.
@@ -12,12 +15,12 @@ class AuditEvent(Protocol):
     cursor: str
 
 class EventPage:
-    def __init__(self, events: List[Any], next_cursor: Optional[str]):
+    def __init__(self, events: list[Any], next_cursor: str | None):
         self.events = events
         self.next_cursor = next_cursor
 
 class PostgresAuditStore:
-    def __init__(self, dsn: Optional[str] = None):
+    def __init__(self, dsn: str | None = None):
         # Default to localhost for dev convenience as per docker-compose
         # WARNING: Use env vars in production!
         self.dsn = dsn or os.getenv("TALOS_DATABASE_URL")
@@ -36,22 +39,22 @@ class PostgresAuditStore:
             self.dsn = f"postgresql://{db_user}:{db_pass}@{db_host}:5432/{db_name}"
         self._ensure_connection()
 
-    def _ensure_connection(self):
+    def _ensure_connection(self) -> None:
         try:
             self.conn = psycopg2.connect(self.dsn)
             self.conn.autocommit = True
-        except Exception as e:
-            logger.error(f"Failed to connect to Postgres: {e}")
+        except Exception:
+            logger.exception("Failed to connect to Postgres")
             # We don't raise here to allow app startup even if DB is transiently down, 
             # but methods will fail. Robustness usually implies retry.
             self.conn = None
 
-    def _get_cursor(self):
+    def _get_cursor(self) -> RealDictCursor:
         if self.conn is None or self.conn.closed:
             self._ensure_connection()
         return self.conn.cursor(cursor_factory=RealDictCursor)
 
-    def append(self, event) -> None:
+    def append(self, event: Any) -> None:
         try:
             with self._get_cursor() as cur:
                 cur.execute(
@@ -92,11 +95,11 @@ class PostgresAuditStore:
                         event.integrity_hash
                     )
                 )
-        except Exception as e:
-            logger.error(f"Failed to insert event: {e}")
+        except Exception:
+            logger.exception("Failed to insert event")
             raise
 
-    def list(self, before: Optional[str] = None, limit: int = 100, filters: Optional[dict[str, Any]] = None) -> EventPage:
+    def list(self, before: str | None = None, limit: int = 100, filters: dict[str, Any] | None = None) -> EventPage:
         """
         List events with optional filtering.
         """
@@ -104,7 +107,7 @@ class PostgresAuditStore:
             with self._get_cursor() as cur:
                 query = "SELECT * FROM events"
                 where_clauses = []
-                params = []
+                params: list[object] = []
                 
                 if before:
                     where_clauses.append("cursor < %s")
@@ -137,10 +140,11 @@ class PostgresAuditStore:
                 return EventPage(events=events, next_cursor=next_cursor)
                 
         except Exception as e:
-            logger.error(f"Failed to list events: {e}")
-            return EventPage(events=[], next_cursor=None)
+            from src.adapters.errors import AuditReadUnavailable
+            logger.exception("Failed to list events")
+            raise AuditReadUnavailable("Audit read unavailable") from e
             
-    def stats(self, start_ts: float, end_ts: float) -> dict:
+    def stats(self, start_ts: float, end_ts: float) -> dict[str, Any]:
         """
         Compute dashboard aggregations using optimized columns.
         """
@@ -200,8 +204,8 @@ class PostgresAuditStore:
                     "denial_reason_counts": reasons,
                     "request_volume_series": series
                 }
-        except Exception as e:
-            logger.error(f"Failed to compute stats: {e}")
+        except Exception:
+            logger.exception("Failed to compute stats")
             return {
                 "requests_24h": 0,
                 "auth_success_rate": 0,
@@ -210,10 +214,8 @@ class PostgresAuditStore:
                 "request_volume_series": []
             }
 
-    def _map_row(self, row):
-        class EventObj:
-            def __init__(self, **entries):
-                self.__dict__.update(entries)
-        return EventObj(**row)
+    def _map_row(self, row: dict[str, Any]) -> SimpleNamespace:
+        return SimpleNamespace(**row)
+
 
 logger = logging.getLogger(__name__)
